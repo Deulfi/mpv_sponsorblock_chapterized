@@ -1,6 +1,6 @@
 # SponsorBlock Chapter Integration for mpv with UOSC
 
-Extracts SponsorBlock segments from ytdl-hook chapter data and adds them as chapters so uosc highlights them on the seekbar. Skips active sponsor segments while playing using chapter-based monitoring. Falls back to direct API calls via curl if ytdl-hook provides no data and the fallback flag is active.
+Extracts SponsorBlock segments from ytdl-hook chapter data and adds them as chapters so uosc highlights them on the seekbar. Skips active sponsor segments while playing using chapter-based monitoring. Optional direct API calls via curl as ytdl-hook fallback.
 
 For YouTube: extracts fresh segment data from ytdl-hook, creates new SponsorBlock chapter markers at segment boundaries, and preserves non-segment chapters that are not inside sponsor segments. For local files with baked-in SponsorBlock chapters: deduplicates nearby entries using configurable tolerance.
 
