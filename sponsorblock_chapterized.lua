@@ -206,9 +206,10 @@ end
 --   * end:   a creator chapter within tolerance of the segment end is dropped
 --            and its title is reused for the end marker (that chapter marks
 --            where content resumes), but the marker stays at the true end
---            time. If nothing is there, the end is synthesized: titled after
---            the chapter that was folded into this segment's start, else the
---            nearest earlier surviving chapter, else the media title.
+--            time. If nothing is there, the end is synthesized and titled
+--            after the latest surviving chapter before the end (the resuming
+--            content), else the media title. The start chapter's title is
+--            never reused for the end – it names the sponsor, not the content.
 --   * touching segments: when the next segment begins at this one's end, no
 --            end marker is emitted (the next SB start already bounds it).
 --   * interior: creator chapters strictly inside a segment (the uploader's own
@@ -332,13 +333,10 @@ local function merge_chapters(final_segments)
 
     for si, seg in ipairs(final_segments) do
         -- START: mark at the exact SB time; absorb a near-coincident creator
-        -- chapter so we don't emit two markers at the same spot.
+        -- chapter so we don't emit two markers at the same spot. Its title is
+        -- NOT reused anywhere – it names the sponsor, not the resuming content.
         local s_i = nearest_normal(seg.start)
-        local s_title              -- title of the absorbed start chapter, if any
-        if s_i then
-            used[s_i] = true
-            s_title = normals[s_i].title
-        end
+        if s_i then used[s_i] = true end
         table.insert(boundaries, {title = "[SponsorBlock]: " .. seg.category, time = seg.start})
 
         -- END: skip it entirely when the next segment begins here – its SB
@@ -354,18 +352,18 @@ local function merge_chapters(final_segments)
                 used[e_i] = true
                 end_title = normals[e_i].title
             else
-                -- Nothing at the end: prefer the title folded into the start,
-                -- else the nearest earlier surviving chapter, else media title.
-                end_title = s_title
-                if not end_title then
-                    local best
-                    for i, ch in ipairs(normals) do
-                        if not used[i] and ch.time < seg['end'] and (not best or ch.time > best.time) then
-                            best = ch
-                        end
+                -- Nothing to absorb at the end: title the resuming content
+                -- after the latest surviving chapter before the end. That is
+                -- often a creator chapter that began inside an over-long
+                -- segment (e.g. the SB region overshoots where content resumes)
+                -- and continues past it; fall back to the media title.
+                local best
+                for i, ch in ipairs(normals) do
+                    if not used[i] and ch.time < seg['end'] and (not best or ch.time > best.time) then
+                        best = ch
                     end
-                    end_title = best and best.title or default_title
                 end
+                end_title = best and best.title or default_title
             end
             table.insert(boundaries, {title = end_title, time = seg['end']})
         end
