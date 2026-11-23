@@ -233,6 +233,12 @@ local function build_segments_local()
     return segs
 end
 
+-- How close two segments must be, on both ends, to count as the same segment.
+-- Deliberately looser than time_tolerance (which is for exact boundary
+-- matching): SponsorBlock boundaries drift slightly between pulls as votes come
+-- in, and this folds those re-pulls together instead of reporting them as new.
+local DUP_TOLERANCE = 0.5
+
 -- Build normalized, deduped, overlap-resolved segments from fresh sponsor_data.
 local function build_segments_data()
     if not sponsor_data then return {} end
@@ -248,11 +254,11 @@ local function build_segments_data()
             end
         end
     end
-    -- Drop near-identical duplicates (within 0.5s on both ends).
+    -- Drop near-identical duplicates (within DUP_TOLERANCE on both ends).
     for i = #segs, 2, -1 do
         for j = i - 1, 1, -1 do
-            if math.abs(segs[i].start - segs[j].start) <= 0.5 and
-               math.abs(segs[i]['end'] - segs[j]['end']) < 0.5 then
+            if math.abs(segs[i].start - segs[j].start) <= DUP_TOLERANCE and
+               math.abs(segs[i]['end'] - segs[j]['end']) <= DUP_TOLERANCE then
                 table.remove(segs, i)
                 break
             end
@@ -279,7 +285,7 @@ local function build_segments_data()
 end
 
 -- Count fresh segments not already present as SB segments in chapter_list
--- (same near-identical test as the dedup above: within 0.5s on both ends).
+-- (same near-identical test as the dedup above: within DUP_TOLERANCE on both ends).
 local function count_new_segments()
     local fresh = build_segments_data()
     local existing = build_segments_local()
@@ -287,7 +293,7 @@ local function count_new_segments()
     for _, seg in ipairs(fresh) do
         local known = false
         for _, ex in ipairs(existing) do
-            if math.abs(ex.start - seg.start) <= 0.5 and math.abs(ex['end'] - seg['end']) <= 0.5 then
+            if math.abs(ex.start - seg.start) <= DUP_TOLERANCE and math.abs(ex['end'] - seg['end']) <= DUP_TOLERANCE then
                 known = true
                 break
             end
