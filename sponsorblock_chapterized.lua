@@ -358,14 +358,20 @@ local function merge_chapters(final_segments)
                 used[e_i] = true
                 end_title = normals[e_i].title
             else
-                -- Nothing to absorb at the end: title the resuming content
-                -- after the latest surviving chapter before the end. That is
-                -- often a creator chapter that began inside an over-long
-                -- segment (e.g. the SB region overshoots where content resumes)
-                -- and continues past it; fall back to the media title.
+                -- Nothing to absorb at the end: title it after the resuming
+                -- content. A qualifying chapter is either in the segment's back
+                -- half (content an over-long segment swallowed, e.g. an SB
+                -- region that overshoots where content resumes) or before the
+                -- segment entirely (the interrupted section). A chapter in the
+                -- front half is skipped – it is more likely the creator's own
+                -- ad sub-marker than the resume. Latest qualifier wins; fall
+                -- back to the media title.
                 local best
+                local mid = (seg.start + seg['end']) / 2
                 for i, ch in ipairs(normals) do
-                    if not used[i] and ch.time < seg['end'] and (not best or ch.time > best.time) then
+                    if not used[i] and ch.time < seg['end']
+                       and (ch.time <= seg.start or ch.time > mid)
+                       and (not best or ch.time > best.time) then
                         best = ch
                     end
                 end
