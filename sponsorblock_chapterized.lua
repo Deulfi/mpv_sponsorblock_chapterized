@@ -195,20 +195,24 @@ end
 
 --MARK: Chapter merging
 --
--- One merge function for both local and YouTube paths, implementing the
--- original "subsume" semantics: a normal chapter that lands within
--- nearby_merge_tolerance of a segment boundary is folded into that boundary
--- instead of producing a duplicate adjacent chapter.
---   * start: the nearby normal is replaced by the SB start chapter (which
---            keeps the SB time, so the segment cache / skip logic stays
---            accurate); the replaced title is carried over to the segment's
---            end chapter.
---   * end:   the normal nearest the segment end becomes that end (kept at its
---            own time); no separate end chapter is synthesized, and any other
---            normal clustering within tolerance of the same end is dropped as
---            a drift duplicate.
---   * else:  the end is synthesized at the segment end, borrowing the nearest
---            earlier normal title (fallback: the media title).
+-- One merge function for both local and YouTube paths. The SB start/end
+-- chapters are always placed at the EXACT SponsorBlock times, so the segment
+-- cache (and therefore the skip range) is always accurate. The
+-- nearby_merge_tolerance is used only to *absorb* a near-coincident creator
+-- chapter so the result never shows two markers at (roughly) the same spot –
+-- it never moves a boundary off its true time.
+--   * start: a creator chapter within tolerance of the segment start is
+--            dropped (the SB start marker replaces it at the true start time).
+--   * end:   a creator chapter within tolerance of the segment end is dropped
+--            and its title is reused for the end marker (that chapter marks
+--            where content resumes), but the marker stays at the true end
+--            time. If nothing is there, the end is synthesized: titled after
+--            the chapter that was folded into this segment's start, else the
+--            nearest earlier surviving chapter, else the media title.
+--   * touching segments: when the next segment begins at this one's end, no
+--            end marker is emitted (the next SB start already bounds it).
+--   * interior: creator chapters strictly inside a segment (the uploader's own
+--            "sponsor"/"ad" chapters) are dropped as redundant.
 
 -- Derive segments from the SB chapters already baked into a local file: each
 -- "[SponsorBlock]:" chapter starts a segment and the *next* chapter's time is
@@ -284,8 +288,11 @@ local function merge_chapters(final_segments)
         end
     end
     table.sort(normals, function(a, b) return a.time < b.time end)
+    -- Time order, so the touching-segment check below can peek at the next one.
+    table.sort(final_segments, function(a, b) return a.start < b.start end)
 
     local tol = options.nearby_merge_tolerance
+    local tt = options.time_tolerance
     local default_title = mp.get_property("media-title") or "no title"
     local used = {}        -- index into normals: true = consumed/dropped
     local boundaries = {}  -- SB start + end chapters created here
@@ -304,48 +311,48 @@ local function merge_chapters(final_segments)
         return best_i
     end
 
-    for _, seg in ipairs(final_segments) do
-        local end_title
-
-        -- START: fold a nearby normal into the SB start (SB keeps its time).
+    for si, seg in ipairs(final_segments) do
+        -- START: mark at the exact SB time; absorb a near-coincident creator
+        -- chapter so we don't emit two markers at the same spot.
         local s_i = nearest_normal(seg.start)
+        local s_title              -- title of the absorbed start chapter, if any
         if s_i then
             used[s_i] = true
-            end_title = normals[s_i].title  -- carry the replaced title to the end
+            s_title = normals[s_i].title
         end
         table.insert(boundaries, {title = "[SponsorBlock]: " .. seg.category, time = seg.start})
 
-        -- END: the normal nearest the end becomes it; drop the rest of the cluster.
-        local e_i = nearest_normal(seg['end'])
-        if e_i then
-            used[e_i] = true
-            table.insert(boundaries, {title = end_title or normals[e_i].title, time = normals[e_i].time})
-            for i, ch in ipairs(normals) do
-                if not used[i] and math.abs(ch.time - seg['end']) <= tol then
-                    used[i] = true
-                end
-            end
-        else
-            -- No normal at the end: synthesize one, borrowing a nearby title.
-            local title = end_title or default_title
-            local best
-            for i, ch in ipairs(normals) do
-                if ch.time < seg['end'] then
-                    if not best or ch.time > best.time then
-                        best = ch
+        -- END: skip it entirely when the next segment begins here – its SB
+        -- start already bounds this segment, so an end marker would duplicate.
+        local next_seg = final_segments[si + 1]
+        if not (next_seg and next_seg.start <= seg['end'] + tt) then
+            -- The end marker stays at the exact SB end time (skip accuracy).
+            -- A creator chapter within tolerance of the end is absorbed and its
+            -- title reused (it marks where content resumes).
+            local e_i = nearest_normal(seg['end'])
+            local end_title
+            if e_i then
+                used[e_i] = true
+                end_title = normals[e_i].title
+            else
+                -- Nothing at the end: prefer the title folded into the start,
+                -- else the nearest earlier surviving chapter, else media title.
+                end_title = s_title
+                if not end_title then
+                    local best
+                    for i, ch in ipairs(normals) do
+                        if not used[i] and ch.time < seg['end'] and (not best or ch.time > best.time) then
+                            best = ch
+                        end
                     end
+                    end_title = best and best.title or default_title
                 end
             end
-            if best and not end_title then
-                title = best.title
-            end
-            table.insert(boundaries, {title = title, time = seg['end']})
+            table.insert(boundaries, {title = end_title, time = seg['end']})
         end
     end
     -- Drop normals that fall strictly inside a segment: these are the
-    -- uploader's own "sponsor"/"ad" chapters, redundant with the SB
-    -- boundary (documented behavior). Fold already consumed near-boundary
-    -- normals within nearby_merge_tolerance; this clears the interior.
+    -- uploader's own "sponsor"/"ad" chapters, redundant with the SB highlight.
     for i, ch in ipairs(normals) do
         if not used[i] then
             for _, seg in ipairs(final_segments) do
