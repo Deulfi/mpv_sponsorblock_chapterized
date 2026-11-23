@@ -109,9 +109,16 @@ local function is_youtube()
     end
     return false
 end
+-- A path is treated as a local file when it carries no URL scheme
+-- (http://, ytdl://, bd://, …). This covers absolute POSIX paths, Windows
+-- drive paths with either slash (C:\ or C:/), UNC paths and relative paths –
+-- all of which the old "^/ or ^X:\\" test missed. file:// is local too.
 local function is_local_file()
     local path = mp.get_property("path", "")
-    return path:match("^/") or path:match("^[A-Za-z]:\\")
+    if path == "" then return false end
+    if path:match("^file://") then return true end
+    if path:match("^%a[%w%+%-%.]*://") then return false end
+    return true
 end
 
 -- Syncs the status button with current state (enabled/disabled icon,
@@ -481,6 +488,9 @@ local function activate_sponsorblock(merge)
 
     enabled = true
     update_button()
+    -- Drop any previous observer first, so re-activation (manual pull, or a
+    -- new file) can't stack duplicate chapter callbacks.
+    mp.unobserve_property(skip_current_chapter)
     mp.observe_property("chapter", "number", skip_current_chapter)
     mp.add_forced_key_binding("b","sponsorblock", toggle)
 end
@@ -522,7 +532,11 @@ local function extract_sponsorskip_data()
     local json_results = mp.get_property_native("user-data/mpv/ytdl/json-subprocess-result")
     if not json_results then return false end
     local stdout_value = json_results["stdout"]
-    local raw_data = utils.parse_json(stdout_value)["sponsorblock_chapters"]
+    if not stdout_value then return false end
+    -- parse_json returns nil on invalid/empty output; indexing that would crash.
+    local parsed = utils.parse_json(stdout_value)
+    if type(parsed) ~= "table" then return false end
+    local raw_data = parsed["sponsorblock_chapters"]
     if not raw_data then return false end
     sponsor_data = {}
     for _, dataset in ipairs(raw_data) do
@@ -609,8 +623,11 @@ end
 --   • anything else → abort
 local function file_loaded()
     msg.debug("Sponsorblock: file_loaded")
-    -- Reset everything from the previous media, including the 'b' keybinding.
+    -- Reset everything from the previous media, including the 'b' keybinding
+    -- and the chapter observer (abort paths below never reach activate, so the
+    -- old observer would otherwise linger and fire on this file's chapters).
     mp.remove_key_binding("sponsorblock")
+    mp.unobserve_property(skip_current_chapter)
     sponsor_data = nil
     enabled = false
     segment_cache = {}
