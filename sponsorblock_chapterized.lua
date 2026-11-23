@@ -49,7 +49,8 @@ local options = {
     use_curl_fallback = true,
 }
 
-opt.read_options(options, mp.get_script_name())
+local script_name = mp.get_script_name()
+opt.read_options(options, script_name)
 
 -- URL formats the video ID can be pulled from: ytdl_hook hook paths and
 -- plain YouTube links (see extract_youtube_id, which also checks the
@@ -65,8 +66,10 @@ local yt_patterns = {
     "%[([%w-_]+)%]%.",
 }
 
--- Command string the UOSC button runs (sent to this script).
-local button_command = "script-message sponsorblock toggle"
+-- Command string the UOSC button runs: a script message back to this script
+-- (registered at the bottom). Uses the live script name so it works whatever
+-- the script file / directory is called.
+local button_command = "script-message-to " .. script_name .. " toggle"
 local num_seg_found -- segment count shown as the button badge; nil before first scan
 
 -- Turns a comma-separated option into the quoted list the API expects,
@@ -679,6 +682,9 @@ end
 
 --MARK: Registration
 mp.register_event("file-loaded", file_loaded)
+
+-- Toggle via script message (what the UOSC button sends); mirrors the 'b' key.
+mp.register_script_message('toggle', toggle)
 
 -- Script message: re-pulls data on demand:
 --   • local file with baked-in SB chapters → fresh server data replaces the
