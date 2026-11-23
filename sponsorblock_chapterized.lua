@@ -277,6 +277,25 @@ local function build_segments_data()
     return out
 end
 
+-- Count fresh segments not already present as SB segments in chapter_list
+-- (same near-identical test as the dedup above: within 0.5s on both ends).
+local function count_new_segments()
+    local fresh = build_segments_data()
+    local existing = build_segments_local()
+    local count = 0
+    for _, seg in ipairs(fresh) do
+        local known = false
+        for _, ex in ipairs(existing) do
+            if math.abs(ex.start - seg.start) <= 0.5 and math.abs(ex['end'] - seg['end']) <= 0.5 then
+                known = true
+                break
+            end
+        end
+        if not known then count = count + 1 end
+    end
+    return count
+end
+
 -- The unified merge. Rebuilds chapter_list from the non-SB chapters and the
 -- given segments, subsuming nearby chapters into the segment boundaries.
 local function merge_chapters(final_segments)
@@ -707,7 +726,12 @@ mp.register_script_message('manual_sponsorblock_pull', function()
         mp.osd_message("[sponsorblock] pull failed", options.show_msg_duration)
         return
     end
-    mp.osd_message("[sponsorblock] data pulled", options.show_msg_duration)
+    local new_count = count_new_segments()
+    if new_count > 0 then
+        mp.osd_message(("[sponsorblock] data pulled: %d new segment%s"):format(new_count, new_count > 1 and "s" or ""), options.show_msg_duration)
+    else
+        mp.osd_message("[sponsorblock] no new segments", options.show_msg_duration)
+    end
     activate_sponsorblock(true)
 end)
 
