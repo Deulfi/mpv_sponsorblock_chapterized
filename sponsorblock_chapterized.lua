@@ -337,6 +337,17 @@ local function merge_chapters(final_segments)
         return best_i
     end
 
+    -- True when t lies strictly inside any segment (same margin as the
+    -- interior-chapter drop below). Keeps an earlier segment's own interior
+    -- sub-chapter (e.g. an "ad read" marker) from being borrowed as a later
+    -- segment's end title via the "section before this segment" branch.
+    local function inside_segment(t)
+        for _, s in ipairs(final_segments) do
+            if t > s.start + tt and t < s['end'] - tt then return true end
+        end
+        return false
+    end
+
     for si, seg in ipairs(final_segments) do
         -- START: mark at the exact SB time; absorb a near-coincident creator
         -- chapter so we don't emit two markers at the same spot. Its title is
@@ -359,18 +370,19 @@ local function merge_chapters(final_segments)
                 end_title = normals[e_i].title
             else
                 -- Nothing to absorb at the end: title it after the resuming
-                -- content. A qualifying chapter is either in the segment's back
+                -- content. A qualifying chapter is either in this segment's back
                 -- half (content an over-long segment swallowed, e.g. an SB
-                -- region that overshoots where content resumes) or before the
-                -- segment entirely (the interrupted section). A chapter in the
-                -- front half is skipped – it is more likely the creator's own
-                -- ad sub-marker than the resume. Latest qualifier wins; fall
-                -- back to the media title.
+                -- region that overshoots where content resumes) or a real
+                -- section before this segment that isn't itself inside another
+                -- segment. A front-half chapter, or an earlier segment's own
+                -- interior sub-chapter, is skipped – more likely an ad marker
+                -- than the resume. Latest qualifier wins; else the media title.
                 local best
                 local mid = (seg.start + seg['end']) / 2
                 for i, ch in ipairs(normals) do
-                    if not used[i] and ch.time < seg['end']
-                       and (ch.time <= seg.start or ch.time > mid)
+                    local qualifies = ch.time > mid
+                        or (ch.time <= seg.start and not inside_segment(ch.time))
+                    if not used[i] and ch.time < seg['end'] and qualifies
                        and (not best or ch.time > best.time) then
                         best = ch
                     end
